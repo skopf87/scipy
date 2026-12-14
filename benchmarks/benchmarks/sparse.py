@@ -620,3 +620,31 @@ class Argmax(Benchmark):
 
     def time_argmax(self, sparse_type, density, format, explicit):
         self.X.argmax(explicit=explicit)
+
+
+class KronCSR(Benchmark):
+    param_names = ['pattern', 'n']
+    params = [['identity', 'partial', 'single_row', 'general', 'tall'], [32, 384]]
+
+    def setup(self, pattern, n):
+        eye = sparse.eye_array(n, format='csr')
+        band = sparse.diags_array(
+            [-1., 2., -1.], offsets=[-1, 0, 1], shape=(n, n),
+            dtype=np.float64, format='csr'
+        )
+        self.A, self.B = eye, band
+        if pattern == 'partial':
+            self.A = sparse.eye_array(n, k=n // 2, format='csr')
+        elif pattern == 'single_row':
+            self.A = band
+            self.B = sparse.csr_array(np.ones((1, n)))
+        elif pattern == 'general':
+            self.A = band
+        elif pattern == 'tall':
+            self.A = sparse.eye_array(n, k=n - 1, format='csr')
+
+    def time_kron(self, pattern, n):
+        sparse.kron(self.A, self.B, format='csr')
+
+    def peakmem_kron(self, pattern, n):
+        return sparse.kron(self.A, self.B, format='csr')
