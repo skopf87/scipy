@@ -756,7 +756,7 @@ def pascal(n, kind='symmetric', exact=True):
         If `exact` is False, the coefficients in the matrix are computed using
         `scipy.special.comb` with ``exact=False``. The result will be a floating
         point array, and the values in the array will not be the exact
-        coefficients, but this version is much faster than ``exact=True``.
+        coefficients.
 
     Returns
     -------
@@ -800,14 +800,34 @@ def pascal(n, kind='symmetric', exact=True):
         raise ValueError("kind must be 'symmetric', 'lower', or 'upper'")
 
     if exact:
-        if n >= 35:
-            L_n = np.empty((n, n), dtype=object)
-            L_n.fill(0)
-        else:
-            L_n = np.zeros((n, n), dtype=np.uint64)
-        for i in range(n):
-            for j in range(i + 1):
-                L_n[i, j] = comb(i, j, exact=True)
+        # The largest entry is binom(2*n - 2, n - 1) in the symmetric case.
+        dtype = object if n >= 35 else np.uint64
+        if kind == 'symmetric':
+            p = np.empty((n, n), dtype=dtype)
+            p[:1] = 1
+            for i in range(1, n):
+                # Each row is the prefix sum of the preceding row.
+                if dtype is object:
+                    # Reuse immutable integers from the reflected prefix.
+                    # Its last entry seeds the sum for the rest of the row.
+                    row = p[i]
+                    row[:i] = p[:i, i]
+                    row[i:] = p[i-1, i:]
+                    tail = row[i-1:]
+                    np.add.accumulate(tail, out=tail)
+                else:
+                    np.add.accumulate(p[i-1], out=p[i])
+            return p
+
+        L_n = np.zeros((n, n), dtype=dtype)
+        L_n[:, :1] = 1
+        for i in range(1, n):
+            # Pascal's rule. Reflect the row to share large Python integers.
+            h = i // 2 if dtype is object else i
+            prev = L_n[i-1]
+            np.add(prev[:h], prev[1:h+1], out=L_n[i, 1:h+1])
+            if dtype is object:
+                L_n[i, h+1:i+1] = L_n[i, i-h-1::-1]
     else:
         L_n = comb(*np.ogrid[:n, :n])
 

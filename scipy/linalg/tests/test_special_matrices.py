@@ -509,6 +509,24 @@ class TestInvHilbert:
 
 class TestPascal:
 
+    @pytest.mark.parametrize("n", [0, 1, 6, 34, 35, 36, 71])
+    def test_exact_coefficients(self, n):
+        from math import comb
+
+        dtype = np.uint64 if n < 35 else object
+        sym = pascal(n)
+        low = pascal(n, kind='lower')
+        up = pascal(n, kind='upper')
+        for p in (sym, low, up):
+            assert p.shape == (n, n)
+            assert p.dtype == dtype
+        for i in range(n):
+            assert_array_equal(sym[i], np.array([comb(i + j, j) for j in range(n)],
+                                                dtype=dtype))
+            assert_array_equal(low[i], np.array([comb(i, j) for j in range(n)],
+                                                dtype=dtype))
+        assert_array_equal(up, low.T)
+
     cases = [
         (1, array([[1]]), array([[1]])),
         (2, array([[1, 1],
@@ -808,4 +826,3 @@ def test_special_matrices_validate_int(func, min_val):
             func(0)
     else:
         assert func(0).shape == (0, 0)
-
