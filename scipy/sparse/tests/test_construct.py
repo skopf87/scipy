@@ -374,6 +374,44 @@ class TestConstructUtils:
         assert construct.kron(sparr, arr, format=kw_format).format == out_format
         assert construct.kron(arr, sparr, format=kw_format).format == out_format
 
+    @pytest.mark.filterwarnings("ignore:.* is being repl:DeprecationWarning")
+    @pytest.mark.parametrize("cls", [csr_array, csr_matrix])
+    @pytest.mark.parametrize("a, b", [
+        # A has empty rows and at most one stored entry in any row.
+        ([[0, -2], [0, 0], [3, 0]], [[0, 4], [5, 6]]),
+        # B has one occupied row, with leading and trailing empty rows.
+        ([[1, 2], [3, 4]], [[0, 0], [5, 6], [0, 0]]),
+        # Multiple entries in A restart B's row sequence, even if nnz <= m.
+        ([[2, 1], [0, 0]], [[0, 4], [5, 6]]),
+        # Neither operand has empty rows.
+        ([[0, 2], [1, 0]], [[0, 4], [5, 6]]),
+    ])
+    def test_kron_csr_rows(self, cls, a, b):
+        result = construct.kron(cls(a), cls(b), format="csr")
+        assert isinstance(result, cls)
+        assert result.has_canonical_format
+        assert_array_equal(result.toarray(), np.kron(a, b))
+
+    def test_kron_csr_duplicates(self):
+        # Sum duplicates after multiplication. Preserve explicit zeros.
+        a = csr_array(([2., 0., -1.], [1, 0, 1], [0, 3]), shape=(1, 2))
+        b = csr_array(([4., 3., -4.], [1, 0, 1], [0, 0, 3]), shape=(2, 2))
+        expected = construct.kron(a.tocoo(), b.tocoo(), format="csr")
+        result = construct.kron(a, b, format="csr")
+        assert result.has_canonical_format
+        assert_array_equal(result.indptr, expected.indptr)
+        assert_array_equal(result.indices, expected.indices)
+        assert_array_equal(result.data, expected.data)
+        assert a.nnz == b.nnz == 3
+
+    def test_kron_csr_wide_indices(self):
+        n = 2**16
+        a = csr_array(([1], np.array([n - 1], dtype=np.int32),
+                       np.array([0, 1], dtype=np.int32)), shape=(1, n))
+        result = construct.kron(a, a, format="csr")
+        assert result.shape == (1, n**2)
+        assert_array_equal(result.indices, [n**2 - 1])
+
     def test_kron(self):
         cases = []
 
