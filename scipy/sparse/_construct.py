@@ -778,6 +778,53 @@ def eye(m, n=None, k=0, dtype=float, format=None):
     return _eye(m, n, k, dtype, format, False)
 
 
+def _kron_csr(A, B, csr_sparse):
+    # The outer product of the stored entries is already grouped by output
+    # row iff A stores at most one entry per row or B has one occupied row.
+    # Otherwise a second entry in an A row restarts B's sequence of rows.
+    shape = (A.shape[0] * B.shape[0], A.shape[1] * B.shape[1])
+    nnz = int(A.nnz) * int(B.nnz)
+    # Avoid extra work and storage for pointer-dominated results.
+    if shape[0] > nnz:
+        return None
+
+    first_end = B.indptr.searchsorted(B.indptr.dtype.type(1))
+    single_row = B.indptr[first_end] == B.nnz
+    if not single_row:
+        if A.nnz > A.shape[0]:
+            return None
+        counts = np.diff(A.indptr)
+        if counts.max() > 1:
+            return None
+
+    dtype = get_index_dtype((A.indices, B.indices), maxval=max(*shape, nnz))
+    indptr = np.empty(shape[0] + 1, dtype=dtype)
+    rows = indptr[:-1].reshape(A.shape[0], B.shape[0])
+    starts = A.indptr.astype(dtype, copy=False) * B.nnz
+    if single_row:
+        # Within each block row the pointer changes only at first_end.
+        rows[:, :first_end] = starts[:-1, None]
+        rows[:, first_end:] = starts[1:, None]
+    elif A.nnz == A.shape[0]:
+        np.add(starts[:-1, None], B.indptr[:-1], out=rows)
+    else:
+        # Row (i, j) starts at p_A[i] * nnz(B) + count_A[i] * p_B[j].
+        np.multiply(counts[:, None], B.indptr[:-1], out=rows, dtype=dtype)
+        rows += starts[:-1, None]
+    indptr[-1] = nnz
+
+    offsets = A.indices.astype(dtype, copy=False) * B.shape[1]
+    indices = (offsets[:, None] + B.indices).ravel()
+    data = (A.data[:, None] * B.data).ravel()
+    result = csr_sparse((data, indices, indptr), shape=shape)
+    if A.has_canonical_format and B.has_canonical_format:
+        result.has_canonical_format = True
+    else:
+        # Match COO to CSR conversion, including its duplicate summation order.
+        result.sum_duplicates()
+    return result
+
+
 def kron(A, B, format=None):
     """Sparse representation of the Kronecker product of `A` and `B`.
 
@@ -862,6 +909,13 @@ def kron(A, B, format=None):
         bsr_sparse = bsr_matrix
         csr_sparse = csr_matrix
         coo_sparse = coo_matrix
+
+    if (format == "csr" and isinstance(A, (csr_array, csr_matrix))
+            and isinstance(B, (csr_array, csr_matrix))
+            and A.ndim == B.ndim == 2 and A.nnz and B.nnz):
+        result = _kron_csr(A, B, csr_sparse)
+        if result is not None:
+            return result
 
     B = coo_sparse(B)
 
