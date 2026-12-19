@@ -722,8 +722,16 @@ class _cs_matrix(_data_matrix, _minmax_mixin, IndexMixin):
         if i0 == 0 and j0 == 0 and i1 == M and j1 == N:
             return self.copy() if copy else self
 
-        indptr, indices, data = get_csr_submatrix(
-            M, N, self.indptr, self.indices, self.data, i0, i1, j0, j1)
+        if j0 == 0 and j1 == N:
+            # Complete rows (CSR) or columns (CSC) occupy one contiguous
+            # interval. Rebase the pointers and keep the result independent.
+            start, stop = self.indptr[i0], self.indptr[i1]
+            indptr = self.indptr[i0:i1 + 1] - start
+            indices = self.indices[start:stop].copy()
+            data = self.data[start:stop].copy()
+        else:
+            indptr, indices, data = get_csr_submatrix(
+                M, N, self.indptr, self.indices, self.data, i0, i1, j0, j1)
 
         shape = self._swap((i1 - i0, j1 - j0))
         if self.ndim == 1:

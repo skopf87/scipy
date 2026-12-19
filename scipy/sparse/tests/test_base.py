@@ -4434,6 +4434,19 @@ def sparse_test_class(getset=True, slicing=True, slicing_assign=True,
 # Matrix class based tests
 #------------------------------------------------------------------------------
 
+@pytest.mark.parametrize("cls", [csr_array, csr_matrix, csc_array, csc_matrix])
+def test_compressed_major_slice_copy(cls):
+    # Include an empty segment, duplicate unsorted indices and a stored zero.
+    x = cls(([7., 2., 0., 4., 5.], [1, 3, 0, 3, 2], [0, 1, 4, 4, 5]),
+            shape=(4, 4))
+    y = x[1:3, :] if x.format == "csr" else x[:, 1:3]
+    assert_array_equal(y.indptr, [0, 3, 3])
+    assert_array_equal(y.indices, [3, 0, 3])
+    assert_array_equal(y.data, [2., 0., 4.])
+    for name in ("indptr", "indices", "data"):
+        assert not np.shares_memory(getattr(x, name), getattr(y, name))
+
+
 class _CompressedMixin:
     def _test_setdiag_sorted(self, D):
         A = self.spcreator(D)
